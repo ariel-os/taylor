@@ -1,6 +1,16 @@
 # Changelog
 
 
+## Unreleased
+
+- Added HSM signing to the CLI through PKCS#11: `--hsm-module`, `--hsm-token-label`,
+  `--hsm-key-label`, `--hsm-key-id`, and `--hsm-algorithm es256|es384` (default `es384`).
+  The PIN comes from the `HSM_PIN` environment variable or an interactive prompt. These
+  options cannot be combined with `--key`.
+- `taylor::sign::load_signer_hsm` and `sign_envelope_with_hsm` now take the
+  `brody::Algorithm` explicitly. They no longer try ES256 and then ES384, because an HSM
+  lookup does not check the curve, so a P-384 key could load as ES256.
+
 ## 0.2.2 - 2026-10-19
 
 - Added `--manifest-digest sha256|sha384` to choose the hash algorithm of the manifest

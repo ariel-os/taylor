@@ -12,15 +12,17 @@
 use std::ffi::OsString;
 use std::fmt::Arguments;
 use std::fs;
-use std::io::{self, Cursor, Write};
+use std::io::{self, Cursor, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
-use clap::{ArgAction, CommandFactory, Parser, ValueEnum};
+use brody::{Algorithm, HsmCredentials};
+use clap::{ArgAction, Args, CommandFactory, Parser, ValueEnum};
+use secrecy::SecretString;
 
 use crate::encode::try_encode_manifest;
 use crate::envelope::{DigestAlgorithm, build_envelope_with_digest};
 use crate::parse::parse;
-use crate::sign::load_signer;
+use crate::sign::{Signer, load_signer, load_signer_hsm};
 use crate::template::{build_context, parse_var, render};
 
 #[derive(Parser)]
@@ -64,6 +66,10 @@ struct Cli {
     #[arg(short = 'k', long = "key", value_name = "PEM_FILE")]
     key_path: Option<PathBuf>,
 
+    /// Signs with a private key on a PKCS#11 HSM instead of `--key`.
+    #[command(flatten)]
+    hsm: HsmArgs,
+
     /// Hash algorithm for the manifest digest, which the signature covers.
     #[arg(long = "manifest-digest", value_name = "ALGORITHM", value_enum, default_value_t = ManifestDigest::Sha256)]
     manifest_digest: ManifestDigest,
@@ -87,6 +93,109 @@ impl From<ManifestDigest> for DigestAlgorithm {
             ManifestDigest::Sha384 => DigestAlgorithm::Sha384,
         }
     }
+}
+
+/// Options for signing with a private key on a PKCS#11 HSM. All but `algorithm` are needed
+/// together, which [`usage_error`] checks.
+#[derive(Args)]
+struct HsmArgs {
+    /// Path to the PKCS#11 module (shared library) of the HSM holding the signing key.
+    #[arg(long = "hsm-module", value_name = "PATH", conflicts_with = "key_path")]
+    module: Option<PathBuf>,
+
+    /// Label of the HSM token holding the signing key. Requires `--hsm-module`.
+    #[arg(long = "hsm-token-label", value_name = "LABEL")]
+    token_label: Option<String>,
+
+    /// Label of the private key on the HSM token. Requires `--hsm-module`.
+    #[arg(long = "hsm-key-label", value_name = "LABEL")]
+    key_label: Option<String>,
+
+    /// Hex-encoded ID of the private key on the HSM token, such as `02`. Requires `--hsm-module`.
+    #[arg(long = "hsm-key-id", value_name = "HEX")]
+    key_id: Option<String>,
+
+    /// Curve of the HSM private key: `es256` (P-256) or `es384` (P-384). The HSM can't tell
+    /// the curve apart, so it must match the key.
+    #[arg(long = "hsm-algorithm", value_name = "ALGORITHM", value_enum, default_value_t = HsmAlgorithm::Es384)]
+    algorithm: HsmAlgorithm,
+}
+
+// Kept separate from `brody::Algorithm` so clap stays out of the library's public types.
+#[derive(Clone, Copy, ValueEnum)]
+enum HsmAlgorithm {
+    Es256,
+    Es384,
+}
+
+impl From<HsmAlgorithm> for Algorithm {
+    fn from(algorithm: HsmAlgorithm) -> Self {
+        match algorithm {
+            HsmAlgorithm::Es256 => Algorithm::Es256,
+            HsmAlgorithm::Es384 => Algorithm::Es384,
+        }
+    }
+}
+
+/// Environment variable read for the HSM PIN, so the PIN doesn't appear on the command line.
+const HSM_PIN_ENV: &str = "HSM_PIN";
+
+/// Parses a hex-encoded key ID, such as `02`, into bytes.
+fn parse_key_id(hex_str: &str) -> Result<Vec<u8>, String> {
+    match hex::decode(hex_str) {
+        Ok(bytes) if !bytes.is_empty() => Ok(bytes),
+        Ok(_) => Err("key ID must not be empty".into()),
+        Err(e) => Err(format!("invalid key ID {hex_str:?}: {e}")),
+    }
+}
+
+/// Reads the HSM PIN from [`HSM_PIN_ENV`], or prompts for it when that is unset and stdin is a
+/// terminal.
+fn read_hsm_pin() -> Result<SecretString, String> {
+    let pin = match std::env::var(HSM_PIN_ENV) {
+        Ok(pin) => pin,
+        Err(_) if io::stdin().is_terminal() => rpassword::prompt_password("HSM PIN: ")
+            .map_err(|e| format!("failed to read HSM PIN: {e}"))?,
+        Err(_) => {
+            return Err(format!(
+                "set {HSM_PIN_ENV} or run interactively to provide the HSM PIN"
+            ));
+        }
+    };
+    if pin.is_empty() {
+        return Err("HSM PIN must not be empty".into());
+    }
+    Ok(SecretString::from(pin))
+}
+
+/// Loads the signer selected by `--key` or the `--hsm-*` options, or returns `None` if neither
+/// is given.
+fn load_signer_from_args(key_path: Option<&Path>, hsm: &HsmArgs) -> Result<Option<Signer>, String> {
+    if let Some(key_path) = key_path {
+        let signer = fs::read_to_string(key_path)
+            .map_err(|e| e.to_string())
+            .and_then(|pem| load_signer(&pem).map_err(|e| e.to_string()))
+            .map_err(|e| format!("failed to load signing key {key_path:?}: {e}"))?;
+        return Ok(Some(signer));
+    }
+    let Some(module) = &hsm.module else {
+        return Ok(None);
+    };
+    let (Some(token_label), Some(key_label), Some(key_id)) =
+        (&hsm.token_label, &hsm.key_label, &hsm.key_id)
+    else {
+        unreachable!("rejected by usage_error")
+    };
+    let key_id = parse_key_id(key_id)?;
+    let credentials = HsmCredentials {
+        pin: read_hsm_pin()?,
+        token_label: token_label.clone(),
+        key_label: key_label.clone(),
+        key_id,
+    };
+    load_signer_hsm(module, credentials, hsm.algorithm.into())
+        .map(Some)
+        .map_err(|e| format!("failed to load HSM signing key from {module:?}: {e}"))
 }
 
 /// Runs the `taylor` CLI with `args`, where the first item is the program name, and returns
@@ -145,6 +254,17 @@ fn diag(line: Arguments) {
 /// Argument combinations clap can't express: its `requires` doesn't fire on these flags once
 /// `--template`'s `conflicts_with` is satisfied.
 fn usage_error(cli: &Cli) -> Option<&'static str> {
+    let hsm = &cli.hsm;
+    let hsm_key_complete =
+        hsm.token_label.is_some() && hsm.key_label.is_some() && hsm.key_id.is_some();
+    let hsm_key_partial =
+        hsm.token_label.is_some() || hsm.key_label.is_some() || hsm.key_id.is_some();
+    if hsm.module.is_some() && !hsm_key_complete {
+        return Some("--hsm-module requires --hsm-token-label, --hsm-key-label, and --hsm-key-id");
+    }
+    if hsm.module.is_none() && hsm_key_partial {
+        return Some("--hsm-token-label, --hsm-key-label, and --hsm-key-id require --hsm-module");
+    }
     if cli.template_path.is_none() {
         if !cli.vars.is_empty() {
             return Some("--var requires --template");
@@ -189,16 +309,7 @@ fn execute(cli: Cli) -> Result<(), String> {
         return Ok(());
     }
 
-    let signer = cli
-        .key_path
-        .as_deref()
-        .map(|key_path| {
-            fs::read_to_string(key_path)
-                .map_err(|e| e.to_string())
-                .and_then(|pem| load_signer(&pem).map_err(|e| e.to_string()))
-                .map_err(|e| format!("failed to load signing key {key_path:?}: {e}"))
-        })
-        .transpose()?;
+    let signer = load_signer_from_args(cli.key_path.as_deref(), &cli.hsm)?;
 
     let manifest = parse(&mut Cursor::new(json.as_bytes()))
         .map_err(|e| format!("failed to parse manifest {source_path:?}: {e}"))?;
