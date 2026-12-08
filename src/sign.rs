@@ -62,8 +62,8 @@ pub fn load_signer_hsm(
 ///
 /// ```
 /// use serde_bytes::ByteBuf;
-/// use taylor::encode::encode_envelope;
-/// use taylor::manifest::{SuitAuthentication, SuitCommon, SuitDigest, SuitEnvelope, SuitManifest};
+/// use taylor::envelope::build_envelope;
+/// use taylor::manifest::{SuitCommon, SuitManifest};
 /// use taylor::sign::sign_envelope_with_key;
 ///
 /// # const ES256_TEST_KEY_PEM: &str = "-----BEGIN PRIVATE KEY-----
@@ -75,14 +75,8 @@ pub fn load_signer_hsm(
 /// std::fs::write(&key_path, ES256_TEST_KEY_PEM).unwrap();
 ///
 /// let components = vec![vec![ByteBuf::from(vec![0x00])]];
-/// let envelope = SuitEnvelope {
-///     auth_block: SuitAuthentication {
-///         digest: SuitDigest { algorithm: "sha256".to_string(), digest: vec![0u8; 32] },
-///         auth_blocks: vec![],
-///     },
-///     manifest: SuitManifest::new(1, SuitCommon::new(components, vec![])),
-/// };
-/// let envelope_cbor = encode_envelope(&envelope);
+/// let manifest = SuitManifest::new(1, SuitCommon::new(components, vec![]));
+/// let envelope_cbor = build_envelope(manifest, None).unwrap();
 ///
 /// let signed = sign_envelope_with_key(&envelope_cbor, &key_path).unwrap();
 /// assert!(signed.len() > envelope_cbor.len());
