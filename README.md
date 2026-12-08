@@ -31,6 +31,23 @@ P-384 key:
 cargo run -- <path_to_json> --key <path_to_p384_pem> --manifest-digest sha384
 ```
 
+#### Signing with an HSM
+
+Instead of `--key`, the manifest can be signed by a private key on a PKCS#11 HSM with
+`--hsm-module <PATH>` (the PKCS#11 shared library), `--hsm-token-label <LABEL>`,
+`--hsm-key-label <LABEL>`, and `--hsm-key-id <HEX>`. The HSM can't tell which curve a key
+uses, so pass `--hsm-algorithm es384` (P-384, the default) or `--hsm-algorithm es256`
+(P-256) to match the key. The PIN is read from the `HSM_PIN` environment variable; if it is
+unset and stdin is a terminal, taylor prompts for it.
+
+```sh
+HSM_PIN=<pin> cargo run -- <path_to_json> --hsm-module /usr/lib/softhsm/libsofthsm2.so \
+    --hsm-token-label <token> --hsm-key-label <key> --hsm-key-id <hex_id> --hsm-algorithm es256
+```
+
+The `--hsm-*` options cannot be combined with `--key`. The module, token label, key label,
+and key ID must be given together.
+
 ### Output
 
 Pass `-o`/`--output <dir>` to write the generated CBOR envelope to `<dir>/<stem>.cbor`

@@ -165,3 +165,73 @@ fn invalid_signing_key_exits_with_code_1() {
         key_path.to_str().unwrap(),
     ]);
 }
+
+#[test]
+fn hsm_module_conflicts_with_key() {
+    let scratch = scratch_dir("cli-hsm-and-key");
+    let key_path = write_key_file(&scratch, "not a pem key");
+    let output = run_taylor(&[
+        json_path().to_str().unwrap(),
+        "--key",
+        key_path.to_str().unwrap(),
+        "--hsm-module",
+        "libsofthsm2.so",
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "--key and --hsm-module together must be rejected: {}",
+        stderr_of(&output)
+    );
+}
+
+#[test]
+fn hsm_module_without_key_selection_is_rejected() {
+    let output = run_taylor(&[
+        json_path().to_str().unwrap(),
+        "--hsm-module",
+        "libsofthsm2.so",
+        "--hsm-token-label",
+        "token",
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "--hsm-module without --hsm-key-label and --hsm-key-id must be rejected: {}",
+        stderr_of(&output)
+    );
+}
+
+#[test]
+fn hsm_key_options_without_module_are_rejected() {
+    let output = run_taylor(&[
+        json_path().to_str().unwrap(),
+        "--hsm-token-label",
+        "token",
+        "--hsm-key-label",
+        "key",
+        "--hsm-key-id",
+        "02",
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "HSM key options without --hsm-module must be rejected: {}",
+        stderr_of(&output)
+    );
+}
+
+#[test]
+fn unloadable_hsm_module_exits_with_code_1() {
+    assert_runtime_failure(&[
+        json_path().to_str().unwrap(),
+        "--hsm-module",
+        "does-not-exist.so",
+        "--hsm-token-label",
+        "token",
+        "--hsm-key-label",
+        "key",
+        "--hsm-key-id",
+        "02",
+    ]);
+}
