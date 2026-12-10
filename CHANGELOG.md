@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- ES384 (P-384) is now the preferred signing algorithm: `taylor::sign::load_signer` (and so the
+  CLI and the Python package) tries ES384 before ES256, and the documentation and `--help`
+  recommend ES384 keys. ES256 (P-256) keys are still supported but no longer recommended. The
+  manifest digest default stays `sha256`; pass `--manifest-digest sha384` (Python:
+  `manifest_digest="sha384"`) to pair an ES384 key with SHA-384.
 
 ## 0.2.2 - 2026-10-19
 

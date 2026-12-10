@@ -59,8 +59,9 @@ def build_envelope(
 ) -> bytes:
     """Encode a manifest as a tag-107 ``SUIT_Envelope``.
 
-    The envelope is signed with a ``COSE_Sign1`` block when a PEM-encoded ES256 or ES384
-    private key is given, either as ``key_pem`` or as a file path in ``key_path``.
+    The envelope is signed with a ``COSE_Sign1`` block when a PEM-encoded ES384 or ES256
+    private key is given, either as ``key_pem`` or as a file path in ``key_path``. ES384
+    (P-384) is recommended; ES256 is still supported but no longer recommended.
     ``manifest_digest`` selects the hash algorithm of the manifest digest that the signature
     covers.
 

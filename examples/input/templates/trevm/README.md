@@ -25,6 +25,10 @@ cargo run -- --template ./examples/input/templates/trevm/manifest-trevm.jinja --
 
 ## With signature
 
+Signing uses the recommended ES384 (P-384) demo key together with a SHA-384 manifest digest.
+ES256 (P-256) keys, such as `demo-private-key.pem`, are still supported but no longer
+recommended.
+
 ```sh
-cargo run -- --template ./examples/input/templates/trevm/manifest-trevm.jinja --vars-file ./examples/input/templates/trevm/vars-trevm.json -o out -k examples/input/keys/demo-private-key.pem
+cargo run -- --template ./examples/input/templates/trevm/manifest-trevm.jinja --vars-file ./examples/input/templates/trevm/vars-trevm.json -o out -k examples/input/keys/demo-private-key-p384.pem --manifest-digest sha384
 ```

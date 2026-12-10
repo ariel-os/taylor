@@ -59,8 +59,9 @@ struct Cli {
     #[arg(long = "render-only")]
     render_only: bool,
 
-    /// Path to a PEM-encoded EC private key (P-256/ES256 or P-384/ES384). Providing this
-    /// signs the envelope with a COSE_Sign1 authentication block.
+    /// Path to a PEM-encoded EC private key (P-384/ES384 recommended; P-256/ES256 is still
+    /// supported but not recommended). Providing this signs the envelope with a COSE_Sign1
+    /// authentication block.
     #[arg(short = 'k', long = "key", value_name = "PEM_FILE")]
     key_path: Option<PathBuf>,
 
