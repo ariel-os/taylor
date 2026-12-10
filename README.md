@@ -15,17 +15,22 @@ for a sample manifest.
 
 ### Signing
 
-Pass `-k`/`--key <PEM_FILE>` with a PEM-encoded EC private key (P-256/ES256 or
-P-384/ES384; tried in that order) to append a `COSE_Sign1` authentication block over the
-manifest digest, via the [`brody`](https://github.com/ariel-os/brody) crate:
+Pass `-k`/`--key <PEM_FILE>` with a PEM-encoded EC private key to append a `COSE_Sign1`
+authentication block over the manifest digest, via the
+[`brody`](https://github.com/ariel-os/brody) crate. The curve is detected from the key
+(P-384/ES384 first, then P-256/ES256):
 
 ```sh
-cargo run -- <path_to_json> --key <path_to_pem>
+cargo run -- <path_to_json> --key <path_to_p384_pem>
 ```
 
+> **Use ES384.** P-384/ES384 is the recommended signing algorithm. P-256/ES256 keys are still
+> supported, but ES256 is no longer recommended; prefer an ES384 key for new deployments. The
+> demo ES384 key is `examples/input/keys/demo-private-key-p384.pem`.
+
 The manifest digest that the signature covers is SHA-256 by default. Pass
-`--manifest-digest sha384` to use SHA-384 instead, for example to match the strength of a
-P-384 key:
+`--manifest-digest sha384` to use SHA-384 instead, which is the matching hash for an ES384
+key:
 
 ```sh
 cargo run -- <path_to_json> --key <path_to_p384_pem> --manifest-digest sha384
