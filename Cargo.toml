@@ -11,14 +11,14 @@ categories = ["encoding", "embedded"]
 exclude = ["assets"]
 
 [dependencies]
-clap = { version = "4.5.45", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 ciborium = "0.2.2"
 brody = "0.1.1"
 hex = "0.4.3"
-serde = "1.0.228"
+serde = "1.0.230"
 serde_bytes = "0.11.19"
-serde_json = "1.0.149"
-sha2 = "0.10.9"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
 minijinja = { version = "2.24.0", features = ["json"] }
 
 [dev-dependencies]
